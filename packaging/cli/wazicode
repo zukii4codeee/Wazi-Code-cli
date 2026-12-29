@@ -5,6 +5,16 @@ SELF="$(readlink -f "$0")"
 BIN_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)"
 PACKAGE_ROOT="$(dirname "$BIN_DIR")"
 CLI="$PACKAGE_ROOT/lib/opencode-cli"
+WARP="$BIN_DIR/warp"
+
+if [ "${1:-}" = "warp" ]; then
+  shift
+  if [ ! -x "$WARP" ]; then
+    echo "wazicode: WARP manager is missing: $WARP" >&2
+    exit 127
+  fi
+  exec "$WARP" "$@"
+fi
 
 if [ ! -x "$CLI" ]; then
   echo "wazicode: bundled CLI not found: $CLI" >&2

@@ -53,6 +53,7 @@ jobs:
           root="$RUNNER_TEMP/package/wazicode-linux-arm64"
           mkdir -p "$root/bin" "$root/lib" "$root/share"
           install -m 0755 packaging/cli/wazicode "$root/bin/wazicode"
+          install -m 0755 packaging/cli/warp "$root/bin/warp"
           install -m 0755 "$RUNNER_TEMP/opencode-cli/opencode-cli" "$root/lib/opencode-cli"
           printf '%s\n' "$version" > "$root/share/opencode-cli.version"
           printf '%s\n' "$version" > "$root/share/wazicode-cli.version"
@@ -63,14 +64,17 @@ jobs:
           )
           echo "version=$version" >> "$GITHUB_OUTPUT"
           file "$root/lib/opencode-cli"
+          sh -n "$root/bin/wazicode"
+          sh -n "$root/bin/warp"
           tar -tzf "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz"
 
-      - name: Smoke-test packaged command
+      - name: Smoke-test packaged commands
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/smoke"
           tar -xzf "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" -C "$RUNNER_TEMP/smoke"
           "$RUNNER_TEMP/smoke/wazicode-linux-arm64/bin/wazicode" --version
+          "$RUNNER_TEMP/smoke/wazicode-linux-arm64/bin/wazicode" warp help
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
@@ -102,7 +106,7 @@ jobs:
               "$RUNNER_TEMP/SHA256SUMS" \
               --target "$RELEASE_TARGET" \
               --title "$RELEASE_TITLE" \
-              --notes "Experimental Linux ARM64 terminal package. This build bundles the OpenCode CLI engine behind the Wazi launcher; desktop-only WARP integration is not included in this package yet."
+              --notes "Experimental Linux ARM64 CLI. Includes Wazi's Cloudflare WARP command manager, which controls the official host-installed warp-cli service. It does not provide exit-IP rotation or replace the host VPN daemon."
           fi
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,152 @@
+#!/bin/sh
+# Wazi Code Cloudflare WARP manager. Requires Cloudflare's official warp-cli/warp-svc.
+set -eu
+
+usage() {
+  cat <<'EOF'
+Wazi Code WARP manager
+
+Usage:
+  wazicode warp doctor
+  wazicode warp status
+  wazicode warp register
+  wazicode warp connect
+  wazicode warp disconnect
+  wazicode warp verify
+  wazicode warp reconnect
+  wazicode warp watch [interval-seconds]
+  wazicode warp help
+
+Commands:
+  doctor       Check host prerequisites and WARP client availability.
+  status       Show Cloudflare WARP client status.
+  register     Create a new WARP registration (first-time setup only).
+  connect      Connect using the installed Cloudflare WARP service.
+  disconnect   Disconnect the WARP tunnel.
+  verify       Check Cloudflare's trace endpoint for warp=on.
+  reconnect    Disconnect and reconnect the existing registration.
+  watch        Monitor status and reconnect if the service reports disconnected.
+  help         Show this help.
+
+Notes:
+  - Install Cloudflare's official cloudflare-warp package on a supported Linux host.
+  - This manages the host WARP service; it cannot create a VPN tunnel from an ordinary
+    Android Termux/Debian proot container without host tunnel privileges and integration.
+  - Reconnect is NOT identity rotation and does not guarantee a new public IP.
+  - Cloudflare does not expose a supported consumer WARP command to force an exit-IP change.
+EOF
+}
+
+fail() { echo "wazicode warp: $*" >&2; exit 1; }
+
+need_cli() {
+  command -v warp-cli >/dev/null 2>&1 || fail "warp-cli not found. Install Cloudflare's official cloudflare-warp package first."
+}
+
+status_text() {
+  warp-cli status 2>&1
+}
+
+verify_tunnel() {
+  command -v curl >/dev/null 2>&1 || fail "curl is required for verification."
+  trace="$(curl -fsS --connect-timeout 5 --max-time 15 https://www.cloudflare.com/cdn-cgi/trace)" ||
+    fail "Could not reach Cloudflare trace endpoint."
+  printf '%s\n' "$trace" | grep -qx 'warp=on' ||
+    fail "Cloudflare trace does not report warp=on. Check WARP mode and routing."
+  echo "Verified: Cloudflare trace reports warp=on."
+}
+
+doctor() {
+  echo "Wazi Code WARP diagnostics"
+  echo "Architecture: $(uname -m 2>/dev/null || echo unknown)"
+  echo "OS: $(uname -s 2>/dev/null || echo unknown)"
+  if command -v warp-cli >/dev/null 2>&1; then
+    echo "warp-cli: $(command -v warp-cli)"
+    warp-cli --version 2>&1 || true
+  else
+    echo "warp-cli: NOT INSTALLED"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    printf 'systemd: '
+    systemctl is-system-running 2>/dev/null || true
+    printf 'warp-svc: '
+    systemctl is-active warp-svc 2>/dev/null || echo "not active / not managed here"
+  else
+    echo "systemd: unavailable"
+  fi
+  if [ -c /dev/net/tun ]; then
+    echo "/dev/net/tun: present"
+    [ -r /dev/net/tun ] && [ -w /dev/net/tun ] && echo "/dev/net/tun access: read/write" || echo "/dev/net/tun access: restricted"
+  else
+    echo "/dev/net/tun: MISSING (common in proot containers)"
+  fi
+  if [ -n "${PREFIX:-}" ] && [ -d "${PREFIX:-}" ] && [ -n "${ANDROID_ROOT:-}" ]; then
+    echo "Environment: Android/Termux detected"
+  fi
+  if [ -z "${DBUS_SYSTEM_BUS_ADDRESS:-}" ] && [ ! -S /run/dbus/system_bus_socket ]; then
+    echo "D-Bus system socket: not detected"
+  else
+    echo "D-Bus system socket: detected"
+  fi
+  if command -v warp-cli >/dev/null 2>&1; then
+    echo
+    status_text || true
+  fi
+  echo
+  echo "A Linux ARM64 package is available for supported Debian/Ubuntu hosts; proot is not equivalent to a full Linux host."
+}
+
+cmd="${1:-help}"
+[ "$#" -eq 0 ] || shift
+case "$cmd" in
+  help|-h|--help) usage ;;
+  doctor) doctor ;;
+  status) need_cli; status_text ;;
+  register)
+    need_cli
+    echo "Starting first-time WARP registration..."
+    warp-cli registration new
+    ;;
+  connect)
+    need_cli
+    warp-cli connect
+    ;;
+  disconnect)
+    need_cli
+    warp-cli disconnect
+    ;;
+  verify)
+    need_cli
+    verify_tunnel
+    ;;
+  reconnect)
+    need_cli
+    echo "Reconnecting the existing WARP registration (this does not rotate identity/IP)..."
+    warp-cli disconnect || true
+    sleep 2
+    warp-cli connect
+    ;;
+  watch)
+    need_cli
+    interval="${1:-30}"
+    case "$interval" in ''|*[!0-9]*) fail "interval must be a positive integer in seconds." ;; esac
+    [ "$interval" -ge 5 ] || fail "minimum watch interval is 5 seconds."
+    echo "Watching WARP status every $interval seconds. Press Ctrl-C to stop."
+    while :; do
+      current="$(status_text || true)"
+      printf '%s\n' "$current"
+      if printf '%s\n' "$current" | grep -Eiq '(^|[^[:alpha:]])disconnected([^[:alpha:]]|$)|registration missing|service unavailable'; then
+        echo "WARP appears disconnected; requesting reconnect..."
+        warp-cli connect || true
+      fi
+      sleep "$interval"
+    done
+    ;;
+  rotate)
+    fail "Cloudflare WARP does not provide a supported command to force identity/exit-IP rotation. Use 'reconnect' only to reconnect the existing registration."
+    ;;
+  *)
+    usage >&2
+    fail "unknown command: $cmd"
+    ;;
+esac
