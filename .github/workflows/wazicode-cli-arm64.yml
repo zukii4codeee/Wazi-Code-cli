@@ -25,19 +25,6 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Cancel older in-progress CLI runs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh run list --workflow wazicode-cli-arm64.yml --branch "${GITHUB_REF_NAME}" --status in_progress --json databaseId --jq '.[].databaseId' |
-          while read -r run_id; do
-            [ -n "$run_id" ] || continue
-            [ "$run_id" = "$GITHUB_RUN_ID" ] && continue
-            echo "Cancelling stale CLI workflow run $run_id"
-            gh run cancel "$run_id" || true
-          done
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
