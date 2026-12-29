@@ -6,7 +6,13 @@
 
 ## Linux ARM64 CLI (experimental)
 
-The CLI package contains the upstream OpenCode Linux ARM64 executable used by the desktop app, exposed as the `wazicode` command. It is a terminal coding agent; it does **not** include the desktop GUI or the desktop-only WARP/automatic-egress interface.
+The CLI package contains the upstream OpenCode Linux ARM64 executable used by the desktop app, exposed as the `wazicode` command. It is a terminal coding agent; it does **not** include the desktop GUI or automated WARP controls yet.
+
+### WARP / automatic egress status
+
+The source tree already contains the `wazi-egress` Rust helper crate (proxy pools, a swappable local proxy gateway, SOCKS bridging, a persistent egress health ledger, Tor NEWNYM support, and WireGuard configuration validation). Those helpers are not yet linked into the standalone CLI or connected to the OpenCode engine's network requests. They also do not, by themselves, install/manage Cloudflare WARP or rotate WARP identities. We are treating CLI egress/WARP integration as a separate implementation milestone rather than claiming that desktop functionality is present when it is not.
+
+The intended CLI integration is to expose explicit commands/configuration for egress status, connect/disconnect, and controlled rotation, then route supported engine traffic through the selected local gateway. Cloudflare WARP service management must be implemented and tested for Linux ARM64 before it can be advertised as available.
 
 ### Install
 
@@ -51,7 +57,7 @@ Set `WAZI_INSTALL_DIR` before running the installer to use a different prefix.
 
 ### Build and releases
 
-GitHub Actions builds on a native ARM64 Ubuntu runner, smoke-tests the packaged command, and uploads `wazicode-linux-arm64.tar.gz` plus `SHA256SUMS` as workflow artifacts. Pushing a tag matching `cli-v*` publishes those files as a GitHub Release.
+GitHub Actions builds on a native ARM64 Ubuntu runner, smoke-tests the packaged command, and uploads `wazicode-linux-arm64.tar.gz` plus `SHA256SUMS` as workflow artifacts. Pushing a tag matching `cli-v*` publishes those files as a GitHub Release. The release workflow cancels stale runs, uploads assets idempotently, and promotes an existing draft after the assets are attached.
 
 This first CLI package reuses the OpenCode CLI binary fetched by the repository's existing `scripts/fetch-cli.mjs` (which validates the npm tarball's SHA-512 integrity). It does not compile the Rust desktop workspace into a CLI, and it does not claim parity with desktop-only Wazi features.
 
