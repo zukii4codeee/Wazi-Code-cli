@@ -8,8 +8,13 @@ on:
       - "cli-v*"
   workflow_dispatch:
 
+concurrency:
+  group: wazicode-cli-arm64-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-linux-arm64:
@@ -19,6 +24,19 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Cancel older in-progress CLI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run list --workflow wazicode-cli-arm64.yml --branch "${GITHUB_REF_NAME}" --status in_progress --json databaseId --jq '.[].databaseId' |
+          while read -r run_id; do
+            [ -n "$run_id" ] || continue
+            [ "$run_id" = "$GITHUB_RUN_ID" ] && continue
+            echo "Cancelling stale CLI workflow run $run_id"
+            gh run cancel "$run_id" || true
+          done
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -49,8 +67,8 @@ jobs:
           mkdir -p "$root/bin" "$root/lib" "$root/share"
           install -m 0755 packaging/cli/wazicode "$root/bin/wazicode"
           install -m 0755 "$RUNNER_TEMP/opencode-cli/opencode-cli" "$root/lib/opencode-cli"
-          printf '%s\n' "$version" > "$root/share/opencode-cli.version"
-          printf '%s\n' "$version" > "$root/share/wazicode-cli.version"
+          printf '%s\\n' "$version" > "$root/share/opencode-cli.version"
+          printf '%s\\n' "$version" > "$root/share/wazicode-cli.version"
           tar -C "$RUNNER_TEMP/package" -czf "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" wazicode-linux-arm64
           (
             cd "$RUNNER_TEMP"
@@ -79,14 +97,29 @@ jobs:
 
       - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/cli-v') || github.ref == 'refs/heads/work/debian-arm64-cli'
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Wazi Code CLI ${{ github.ref_type == 'branch' && 'Latest ARM64' || github.ref_name }}
-          tag_name: ${{ github.ref_type == 'branch' && 'cli-latest' || github.ref_name }}
-          target_commitish: work/debian-arm64-cli
-          make_latest: true
-          overwrite_files: true
-          generate_release_notes: true
-          files: |
-            ${{ runner.temp }}/wazicode-linux-arm64.tar.gz
-            ${{ runner.temp }}/SHA256SUMS
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" \
+              "$RUNNER_TEMP/SHA256SUMS" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "$RELEASE_TITLE" \
+              --draft=false \
+              --latest
+          else
+            gh release create "$RELEASE_TAG" \
+              "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" \
+              "$RUNNER_TEMP/SHA256SUMS" \
+              --target "$RELEASE_TARGET" \
+              --title "$RELEASE_TITLE" \
+              --notes "Experimental Linux ARM64 terminal package. This build bundles the OpenCode CLI engine behind the Wazi launcher; desktop-only WARP integration is not included in this package yet."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_type == 'branch' && 'cli-latest' || github.ref_name }}
+          RELEASE_TITLE: Wazi Code CLI ${{ github.ref_type == 'branch' && 'Latest ARM64' || github.ref_name }}
+          RELEASE_TARGET: work/debian-arm64-cli
