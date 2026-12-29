@@ -67,8 +67,8 @@ jobs:
           mkdir -p "$root/bin" "$root/lib" "$root/share"
           install -m 0755 packaging/cli/wazicode "$root/bin/wazicode"
           install -m 0755 "$RUNNER_TEMP/opencode-cli/opencode-cli" "$root/lib/opencode-cli"
-          printf '%s\\n' "$version" > "$root/share/opencode-cli.version"
-          printf '%s\\n' "$version" > "$root/share/wazicode-cli.version"
+          printf '%s\n' "$version" > "$root/share/opencode-cli.version"
+          printf '%s\n' "$version" > "$root/share/wazicode-cli.version"
           tar -C "$RUNNER_TEMP/package" -czf "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" wazicode-linux-arm64
           (
             cd "$RUNNER_TEMP"
@@ -104,10 +104,11 @@ jobs:
             gh release upload "$RELEASE_TAG" \
               "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" \
               "$RUNNER_TEMP/SHA256SUMS" --clobber
-            gh release edit "$RELEASE_TAG" \
-              --title "$RELEASE_TITLE" \
-              --draft=false \
-              --latest
+            release_id="$(gh release view "$RELEASE_TAG" --json databaseId --jq .databaseId)"
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" \
+              -F draft=false \
+              -F make_latest=true \
+              -f name="$RELEASE_TITLE"
           else
             gh release create "$RELEASE_TAG" \
               "$RUNNER_TEMP/wazicode-linux-arm64.tar.gz" \
