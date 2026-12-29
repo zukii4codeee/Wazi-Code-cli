@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+
+SELF="$(readlink -f "$0")"
+BIN_DIR="$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)"
+PACKAGE_ROOT="$(dirname "$BIN_DIR")"
+CLI="$PACKAGE_ROOT/lib/opencode-cli"
+
+if [ ! -x "$CLI" ]; then
+  echo "wazicode: bundled CLI not found: $CLI" >&2
+  echo "Reinstall with: curl -fsSL https://raw.githubusercontent.com/zukii4codeee/Wazi-Code-cli/work/debian-arm64-cli/install-cli.sh | sh" >&2
+  exit 127
+fi
+
+exec "$CLI" "$@"
